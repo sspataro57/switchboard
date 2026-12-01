@@ -19,6 +19,7 @@ package swbpush
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +36,42 @@ type Config struct {
 	MailEveryS int `json:"mail_every_s"`
 	// NotifySkip lists projects whose unattended tasks never email.
 	NotifySkip []string `json:"notify_skip"`
+	// Only, when set, limits this watcher to these projects: no nudge and no
+	// "no console" mail for any other. A second machine runs a watcher for the
+	// projects whose consoles live there (lenovo: hda).
+	Only []string `json:"only"`
+	// Skip removes projects from this watcher entirely: no nudge, no mail. The
+	// workstation skips what another machine's watcher owns (hda, on lenovo).
+	Skip []string `json:"skip"`
+}
+
+// Watches reports whether this watcher handles slug at all (Only, then Skip).
+func (c Config) Watches(slug string) bool {
+	if len(c.Only) > 0 && !slices.Contains(c.Only, slug) {
+		return false
+	}
+	return !slices.Contains(c.Skip, slug)
+}
+
+// Filter drops the projects and tasks this watcher does not handle, before
+// Plan and Unattended see them.
+func (c Config) Filter(projects []string, tasks []Task) ([]string, []Task) {
+	if len(c.Only) == 0 && len(c.Skip) == 0 {
+		return projects, tasks
+	}
+	var ps []string
+	for _, p := range projects {
+		if c.Watches(p) {
+			ps = append(ps, p)
+		}
+	}
+	var ts []Task
+	for _, t := range tasks {
+		if c.Watches(t.Slug) {
+			ts = append(ts, t)
+		}
+	}
+	return ps, ts
 }
 
 // Defaults fills unset fields.

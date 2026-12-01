@@ -20,6 +20,10 @@
 // dialog), nothing is submitted; the line waits as "pending" and is submitted
 // on a later pass once the box shows it alone again.
 //
+// push.json's "only" and "skip" limit which projects this instance handles at
+// all, so a second machine can run its own watcher for the consoles that live
+// there (lenovo runs one with only ["hda"]; the workstation skips "hda").
+//
 // A task that lands where NO console watches (no live Claude session in a
 // window mapped to its project) emails him instead, batched: at most one mail
 // per mail_every_s (default 10 min), through ~/.claude/notify-email.py
@@ -141,6 +145,7 @@ func pass(ctx context.Context, pool *pgxpool.Pool, cfg swbpush.Config, waiting m
 	if err != nil {
 		return err
 	}
+	projects, tasks = cfg.Filter(projects, tasks) // push.json only/skip: another machine's projects are its watcher's
 	seen, err := loadSeen()
 	if err != nil {
 		return err // never guess: a lost memory would re-nudge or miss
@@ -545,6 +550,10 @@ func status(ctx context.Context, pool *pgxpool.Pool) {
 	_, tasks, err := queueTasks(ctx, pool)
 	if err != nil {
 		fmt.Println("queues:", err)
+	}
+	_, tasks = cfg.Filter(nil, tasks)
+	if len(cfg.Only) > 0 || len(cfg.Skip) > 0 {
+		fmt.Printf("projects: only=%v skip=%v\n", cfg.Only, cfg.Skip)
 	}
 	seen, err := loadSeen()
 	if err != nil {

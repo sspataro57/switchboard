@@ -476,3 +476,53 @@ func TestPlan_MarksBusy(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_FilterOnlyAndSkip(t *testing.T) {
+	tasks := []Task{{ID: 1, Slug: "hda"}, {ID: 2, Slug: "collaboratory"}, {ID: 3, Slug: "switchboard"}}
+	projects := []string{"collaboratory", "hda", "switchboard"}
+	ids := func(ts []Task) (out []int64) {
+		for _, t := range ts {
+			out = append(out, t.ID)
+		}
+		return out
+	}
+
+	ps, ts := Config{}.Filter(projects, tasks)
+	if len(ps) != 3 || len(ts) != 3 {
+		t.Fatalf("no only/skip must pass everything, got %v %v", ps, ids(ts))
+	}
+	ps, ts = Config{Skip: []string{"hda"}}.Filter(projects, tasks)
+	if strings.Join(ps, ",") != "collaboratory,switchboard" || len(ts) != 2 || ts[0].ID != 2 || ts[1].ID != 3 {
+		t.Fatalf("skip hda: got %v %v", ps, ids(ts))
+	}
+	ps, ts = Config{Only: []string{"hda"}}.Filter(projects, tasks)
+	if strings.Join(ps, ",") != "hda" || len(ts) != 1 || ts[0].ID != 1 {
+		t.Fatalf("only hda: got %v %v", ps, ids(ts))
+	}
+	if (Config{Only: []string{"hda"}, Skip: []string{"hda"}}).Watches("hda") {
+		t.Fatal("skip must win over only")
+	}
+}
+
+// A skipped project neither nudges its console nor mails "no console".
+func TestConfig_SkippedProjectIsSilent(t *testing.T) {
+	c := Config{Windows: map[string][]string{"hda-plan": {"hda"}}, Skip: []string{"hda"}}
+	s := sess("hda-plan", "idle", time.Hour)
+	old := Task{ID: 1, Slug: "hda", At: t0.Add(-time.Hour)}
+	fresh := Task{ID: 2, Slug: "hda", At: t0.Add(-time.Minute)}
+	seen := Seen{Key("hda-plan", "hda"): {1: old.At}, Key(UnattendedWindow, "hda"): {1: old.At}}
+	projects, tasks := c.Filter([]string{"hda"}, []Task{old, fresh})
+	if n := Plan(c, []Session{s}, tasks, seen, t0, always); len(n) != 0 {
+		t.Fatalf("skipped project nudged: %+v", n)
+	}
+	if out, _ := Unattended(c, nil, projects, tasks, seen, t0); len(out) != 0 {
+		t.Fatalf("skipped project mailed: %+v", out)
+	}
+	// Control: without the skip, the same input nudges.
+	c.Skip = nil
+	projects, tasks = c.Filter([]string{"hda"}, []Task{old, fresh})
+	if n := Plan(c, []Session{s}, tasks, seen, t0, always); len(n) != 1 {
+		t.Fatalf("control: want one nudge, got %+v", n)
+	}
+	_ = projects
+}
