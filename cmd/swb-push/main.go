@@ -375,7 +375,10 @@ func queueTasks(ctx context.Context, pool *pgxpool.Pool) ([]string, []swbpush.Ta
 		                   AND a.actor LIKE 'mcp:manual:%'
 		                   AND a.args->>'title' = t.title
 		                   AND a.started_at BETWEEN t.created_at - interval '1 minute'
-		                                        AND t.created_at + interval '1 minute')
+		                                        AND t.created_at + interval '1 minute'),
+		        -- swb 5317: when an inbound message last moved it (NULL: never).
+		        GREATEST(CASE WHEN t.activity_by_message_id IS NOT NULL THEN t.activity_at END,
+		                 CASE WHEN t.surfaced_by_message_id IS NOT NULL THEN t.surfaced_at END)
 		   FROM tasks t JOIN projects p ON p.id = t.project_id
 		  WHERE `+tools.InPlayPredicate)
 	if err != nil {
@@ -385,8 +388,12 @@ func queueTasks(ctx context.Context, pool *pgxpool.Pool) ([]string, []swbpush.Ta
 	var out []swbpush.Task
 	for rs.Next() {
 		var t swbpush.Task
-		if err := rs.Scan(&t.ID, &t.Slug, &t.Session, &t.At, &t.Title, &t.ByConsole); err != nil {
+		var inbound *time.Time
+		if err := rs.Scan(&t.ID, &t.Slug, &t.Session, &t.At, &t.Title, &t.ByConsole, &inbound); err != nil {
 			return nil, nil, fmt.Errorf("scan queue row: %w", err)
+		}
+		if inbound != nil {
+			t.InboundAt = *inbound
 		}
 		out = append(out, t)
 	}
@@ -571,7 +578,8 @@ func status(ctx context.Context, pool *pgxpool.Pool) {
 			}
 			var fresh []int64
 			for _, t := range tasks {
-				if at, ok := m[t.ID]; t.Slug == slug && t.Session != s.LiveWindow && !s.Own[t.ID] && (!ok || t.At.After(at)) {
+				if at, ok := m[t.ID]; t.Slug == slug && (!ok || t.At.After(at)) &&
+					((t.Session != s.LiveWindow && !s.Own[t.ID]) || (ok && t.InboundAt.After(at))) {
 					fresh = append(fresh, t.ID)
 				}
 			}

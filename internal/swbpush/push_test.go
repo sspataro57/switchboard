@@ -34,7 +34,7 @@ func primed(old ...Task) Seen {
 
 func TestPlan_FirstSightRecordsEverythingAndSendsNothing(t *testing.T) {
 	seen := Seen{}
-	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", false}}
+	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("collab", "idle", time.Hour)}, tasks, seen, t0, always); len(n) != 0 {
 		t.Fatalf("first sight nudged: %+v", n)
 	}
@@ -48,8 +48,8 @@ func TestPlan_FirstSightRecordsEverythingAndSendsNothing(t *testing.T) {
 
 func TestPlan_NewTaskNudgesIdleAndBusy_AndSettlesOnlyOnApply(t *testing.T) {
 	for _, turn := range []string{"idle", "busy"} {
-		seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false})
-		tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", false}, {2, "collaboratory", "", t0.Add(-time.Minute), "", false}}
+		seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false, time.Time{}})
+		tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", false, time.Time{}}, {2, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 		n := Plan(cfg(), []Session{sess("collab", turn, time.Hour)}, tasks, seen, t0, always)
 		if len(n) != 1 || n[0].Pane != "%collab" || !strings.Contains(n[0].Text, "collaboratory queue") {
 			t.Fatalf("%s: nudges %+v, want one for collaboratory", turn, n)
@@ -73,23 +73,23 @@ func TestPlan_NewTaskNudgesIdleAndBusy_AndSettlesOnlyOnApply(t *testing.T) {
 func TestPlan_LateCommitStillCounts(t *testing.T) {
 	// Task 3's now() is OLDER than task 2's, but it committed after task 2 was
 	// seen: a single high-water mark would miss it forever.
-	seen := primed(Task{2, "collaboratory", "", t0, "", false})
-	tasks := []Task{{2, "collaboratory", "", t0, "", false}, {3, "collaboratory", "", t0.Add(-time.Second), "", false}}
+	seen := primed(Task{2, "collaboratory", "", t0, "", false, time.Time{}})
+	tasks := []Task{{2, "collaboratory", "", t0, "", false, time.Time{}}, {3, "collaboratory", "", t0.Add(-time.Second), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("collab", "busy", 0)}, tasks, seen, t0.Add(time.Minute), always); len(n) != 1 {
 		t.Fatalf("late-committed task not noticed: %+v", n)
 	}
 }
 
 func TestPlan_ActivityOnAKnownTaskCounts(t *testing.T) {
-	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false})
-	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Minute), "", false}}
+	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false, time.Time{}})
+	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("collab", "busy", 0)}, tasks, seen, t0, always); len(n) != 1 {
 		t.Fatalf("new activity on a known task not noticed: %+v", n)
 	}
 }
 
 func TestPlan_Gates(t *testing.T) {
-	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false}}
+	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	for _, tc := range []struct {
 		name     string
 		ss       []Session
@@ -115,7 +115,7 @@ func TestPlan_Gates(t *testing.T) {
 // queues the line), and falls back to the hook when the box holds his text or
 // a dialog is up. It is never skipped: the nudge goes one way or the other.
 func TestPlan_BusySessionTypedOnlyIntoAnEmptyComposer(t *testing.T) {
-	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false}}
+	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	for _, empty := range []bool{true, false} {
 		n := Plan(cfg(), []Session{sess("collab", "busy", 0)}, tasks, primed(), t0, func(string) bool { return empty })
 		if len(n) != 1 || n[0].Typed != empty {
@@ -127,7 +127,7 @@ func TestPlan_BusySessionTypedOnlyIntoAnEmptyComposer(t *testing.T) {
 func TestPlan_DeadPaneDoesNotFreezeTheWindow(t *testing.T) {
 	dead := sess("collab", "idle", time.Hour)
 	dead.Pane, dead.LiveCmd = "%9", "bash"
-	n := Plan(cfg(), []Session{sess("collab", "busy", 0), dead}, []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false}}, primed(), t0, always)
+	n := Plan(cfg(), []Session{sess("collab", "busy", 0), dead}, []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}, primed(), t0, always)
 	if len(n) != 1 || n[0].Pane != "%collab" {
 		t.Fatalf("a leftover non-claude pane blocked the window: %+v", n)
 	}
@@ -135,22 +135,22 @@ func TestPlan_DeadPaneDoesNotFreezeTheWindow(t *testing.T) {
 
 func TestPlan_OwnTasksNeverNudge_EvenWhenReleased(t *testing.T) {
 	seen := primed()
-	mine := []Task{{5, "switchboard", "sbc", t0.Add(-time.Minute), "", false}}
+	mine := []Task{{5, "switchboard", "sbc", t0.Add(-time.Minute), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("sbc", "idle", time.Hour)}, mine, seen, t0, always); len(n) != 0 {
 		t.Fatalf("nudged about its own task: %+v", n)
 	}
-	released := []Task{{5, "switchboard", "", t0.Add(-time.Minute), "", false}}
+	released := []Task{{5, "switchboard", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("sbc", "idle", time.Hour)}, released, seen, t0, always); len(n) != 0 {
 		t.Errorf("releasing its own task nudged the session: %+v", n)
 	}
-	other := append(released, Task{6, "switchboard", "collab", t0.Add(-time.Minute), "", false})
+	other := append(released, Task{6, "switchboard", "collab", t0.Add(-time.Minute), "", false, time.Time{}})
 	if n := Plan(cfg(), []Session{sess("sbc", "idle", time.Hour)}, other, seen, t0, always); len(n) != 1 {
 		t.Errorf("another session's task is news for this one: %+v", n)
 	}
 }
 
 func TestPlan_PrunesTasksOutOfPlay(t *testing.T) {
-	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Minute), "", false})
+	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}})
 	Plan(cfg(), []Session{sess("collab", "busy", 0)}, nil, seen, t0, always)
 	if _, ok := seen[Key("collab", "collaboratory")][1]; ok {
 		t.Errorf("a task out of play stays in memory")
@@ -158,7 +158,7 @@ func TestPlan_PrunesTasksOutOfPlay(t *testing.T) {
 }
 
 func TestPlan_TwoQueuesOneLine(t *testing.T) {
-	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Minute), "", false}, {2, "a-millon", "", t0.Add(-time.Minute), "", false}}
+	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}, {2, "a-millon", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	n := Plan(cfg(), []Session{sess("collab", "busy", 0)}, tasks, primed(), t0, always)
 	if len(n) != 1 || !strings.Contains(n[0].Text, "a-millon, collaboratory queue") || len(n[0].Settle) != 2 {
 		t.Fatalf("got %+v", n)
@@ -216,14 +216,14 @@ func TestUnattended(t *testing.T) {
 	collab := sess("collab", "busy", 0)
 	seen := Seen{}
 	// First pass: everything already there is first sight.
-	old := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "old", false}}
+	old := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "old", false, time.Time{}}}
 	if got, _ := Unattended(c, []Session{collab}, projects, old, seen, t0.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("first sight emailed: %+v", got)
 	}
 	tasks := append(old,
-		Task{2, "town-ai", "", t0, "Erica Rapa: login bug", false},   // first task of an empty project
-		Task{3, "collaboratory", "", t0, "watched by collab", false}, // a console has it
-		Task{4, "smoke", "", t0, "muted", false},                     // notify_skip
+		Task{2, "town-ai", "", t0, "Erica Rapa: login bug", false, time.Time{}},   // first task of an empty project
+		Task{3, "collaboratory", "", t0, "watched by collab", false, time.Time{}}, // a console has it
+		Task{4, "smoke", "", t0, "muted", false, time.Time{}},                     // notify_skip
 	)
 	got, settle := Unattended(c, []Session{collab}, projects, tasks, seen, t0.Add(time.Hour))
 	if len(got) != 1 || got[0].ID != 2 {
@@ -237,7 +237,7 @@ func TestUnattended(t *testing.T) {
 		t.Errorf("emailed twice: %+v", again)
 	}
 	// The collab console goes away: collaboratory's NEW work now emails.
-	tasks = append(tasks, Task{5, "collaboratory", "", t0.Add(time.Minute), "nobody watching", false})
+	tasks = append(tasks, Task{5, "collaboratory", "", t0.Add(time.Minute), "nobody watching", false, time.Time{}})
 	if got, _ := Unattended(c, nil, projects, tasks, seen, t0.Add(time.Hour)); len(got) != 1 || got[0].ID != 5 {
 		t.Errorf("with no live console, got %+v, want #5", got)
 	}
@@ -250,7 +250,7 @@ func TestUnattended(t *testing.T) {
 func TestUnattended_TwoSessionsInAWindowIsNoConsole(t *testing.T) {
 	two := []Session{sess("collab", "busy", 0), func() Session { s := sess("collab", "idle", time.Hour); s.Pane = "%9"; return s }()}
 	seen := Seen{Key(UnattendedWindow, "collaboratory"): {}}
-	got, _ := Unattended(cfg(), two, []string{"collaboratory"}, []Task{{7, "collaboratory", "", t0, "x", false}}, seen, t0.Add(time.Hour))
+	got, _ := Unattended(cfg(), two, []string{"collaboratory"}, []Task{{7, "collaboratory", "", t0, "x", false, time.Time{}}}, seen, t0.Add(time.Hour))
 	if len(got) != 1 {
 		t.Errorf("a window Plan will not nudge (two sessions) counted as watched: %+v", got)
 	}
@@ -265,7 +265,7 @@ func TestDeclaredProjects_WatchUnderAnyWindowName(t *testing.T) {
 		t.Fatalf("POSITIVE CONTROL: window swb is unmapped in cfg(); QueuesOf = %v", cfg().QueuesOf(swb))
 	}
 	seen := Seen{Key(UnattendedWindow, "switchboard"): {}}
-	tasks := []Task{{9, "switchboard", "", t0.Add(-time.Minute), "x", false}}
+	tasks := []Task{{9, "switchboard", "", t0.Add(-time.Minute), "x", false, time.Time{}}}
 	if got, _ := Unattended(cfg(), []Session{swb}, []string{"switchboard"}, tasks, seen, t0.Add(time.Hour)); len(got) != 1 {
 		t.Fatalf("without a declaration the renamed window should be unwatched: %+v", got)
 	}
@@ -301,8 +301,8 @@ func TestDeclaredProjects_OverrideTheWindowMapping(t *testing.T) {
 // watched slug silently, so a silent first sight here would lose it entirely.
 func TestPlan_FirstSightKeepsWhatTheMailStillOwes(t *testing.T) {
 	now := t0.Add(time.Hour)
-	owed := Task{7, "switchboard", "", t0, "arrived while unwatched", false}
-	known := Task{8, "switchboard", "", t0.Add(-time.Hour), "already settled", false}
+	owed := Task{7, "switchboard", "", t0, "arrived while unwatched", false, time.Time{}}
+	known := Task{8, "switchboard", "", t0.Add(-time.Hour), "already settled", false, time.Time{}}
 	seen := Seen{Key(UnattendedWindow, "switchboard"): {8: known.At}} // 7 returned, mail throttled
 	swb := sess("swb", "idle", time.Hour)
 	swb.Projects = []string{"switchboard"}
@@ -327,7 +327,7 @@ func TestPlan_FirstSightKeepsWhatTheMailStillOwes(t *testing.T) {
 // task_signal a second later, and the session was nudged about its own task.
 func TestGrace_AFreshTaskWaitsOnePass(t *testing.T) {
 	seen := primed()
-	fresh := []Task{{9, "switchboard", "", t0.Add(-time.Second), "", false}}
+	fresh := []Task{{9, "switchboard", "", t0.Add(-time.Second), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("sbc", "busy", 0)}, fresh, seen, t0, always); len(n) != 0 {
 		t.Fatalf("a task one second old nudged: %+v", n)
 	}
@@ -335,7 +335,7 @@ func TestGrace_AFreshTaskWaitsOnePass(t *testing.T) {
 		t.Fatalf("a fresh task was recorded, so it could never nudge later")
 	}
 	// Next pass the creating session has signalled it: its own, never news.
-	mine := []Task{{9, "switchboard", "sbc", t0.Add(-time.Second), "", false}}
+	mine := []Task{{9, "switchboard", "sbc", t0.Add(-time.Second), "", false, time.Time{}}}
 	if n := Plan(cfg(), []Session{sess("sbc", "busy", 0)}, mine, seen, t0.Add(30*time.Second), always); len(n) != 0 {
 		t.Errorf("own task nudged after the grace: %+v", n)
 	}
@@ -346,7 +346,7 @@ func TestGrace_AFreshTaskWaitsOnePass(t *testing.T) {
 		t.Errorf("an unclaimed task never nudged after the grace: %+v", n)
 	}
 	nc := Seen{Key(UnattendedWindow, "town-ai"): {}}
-	tt := []Task{{10, "town-ai", "", t0.Add(-time.Second), "x", false}}
+	tt := []Task{{10, "town-ai", "", t0.Add(-time.Second), "x", false, time.Time{}}}
 	if got, _ := Unattended(cfg(), nil, []string{"town-ai"}, tt, nc, t0); len(got) != 0 {
 		t.Errorf("a task one second old mailed: %+v", got)
 	}
@@ -365,7 +365,7 @@ func TestGrace_FreshTaskOfAConsoleThatVanishesStillMails(t *testing.T) {
 		seen[k] = v
 	}
 	sbc := []Session{sess("sbc", "busy", 0)}
-	tt := []Task{{11, "switchboard", "", t0.Add(-time.Second), "x", false}}
+	tt := []Task{{11, "switchboard", "", t0.Add(-time.Second), "x", false, time.Time{}}}
 	if n := Plan(cfg(), sbc, tt, seen, t0, always); len(n) != 0 {
 		t.Fatalf("fresh task nudged: %+v", n)
 	}
@@ -407,8 +407,8 @@ func TestUnattended_ConsoleCreatedTasksNeverMail(t *testing.T) {
 func TestPlan_TasksTheSessionTouchedNeverNudgeIt(t *testing.T) {
 	s := sess("collab", "busy", 0)
 	s.Own = map[int64]bool{2: true}
-	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false})
-	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", true}, {2, "collaboratory", "", t0.Add(-time.Minute), "", true}}
+	seen := primed(Task{1, "collaboratory", "", t0.Add(-time.Hour), "", false, time.Time{}})
+	tasks := []Task{{1, "collaboratory", "", t0.Add(-time.Hour), "", true, time.Time{}}, {2, "collaboratory", "", t0.Add(-time.Minute), "", true, time.Time{}}}
 	if n := Plan(cfg(), []Session{s}, tasks, seen, t0, always); len(n) != 0 {
 		t.Fatalf("the session's own task nudged it: %+v", n)
 	}
@@ -420,7 +420,7 @@ func TestPlan_TasksTheSessionTouchedNeverNudgeIt(t *testing.T) {
 		t.Errorf("activity on the session's own task nudged it: %+v", n)
 	}
 	// Another session's task in the same queue is still news.
-	tasks = append(tasks, Task{3, "collaboratory", "", t0.Add(time.Hour), "", true})
+	tasks = append(tasks, Task{3, "collaboratory", "", t0.Add(time.Hour), "", true, time.Time{}})
 	if n := Plan(cfg(), []Session{s}, tasks, seen, t0.Add(2*time.Hour), always); len(n) != 1 {
 		t.Errorf("a task another session created did not nudge: %+v", n)
 	}
@@ -468,7 +468,7 @@ func TestPendingStep(t *testing.T) {
 }
 
 func TestPlan_MarksBusy(t *testing.T) {
-	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false}}
+	tasks := []Task{{2, "collaboratory", "", t0.Add(-time.Minute), "", false, time.Time{}}}
 	for _, turn := range []string{"idle", "busy"} {
 		n := Plan(cfg(), []Session{sess("collab", turn, time.Hour)}, tasks, primed(), t0, always)
 		if len(n) != 1 || n[0].Busy != (turn == "busy") {
@@ -525,4 +525,42 @@ func TestConfig_SkippedProjectIsSilent(t *testing.T) {
 		t.Fatalf("control: want one nudge, got %+v", n)
 	}
 	_ = projects
+}
+
+// swb 5317: Walter replied on #4689 after the hda-plan console had closed it;
+// the reply revived the task, and the console was never told because the task
+// was in its Own. Its own actions stay silent; an inbound message since it last
+// saw the task is news.
+func TestPlan_InboundMessageOnOwnTaskNudges(t *testing.T) {
+	s := sess("collab", "idle", time.Hour)
+	s.Own = map[int64]bool{2: true}
+	own := Task{ID: 2, Slug: "collaboratory", At: t0.Add(-time.Hour)}
+	seen := primed(own)
+	// The session acts on it (a signal, a close): At moves, no message.
+	own.At = t0.Add(-30 * time.Minute)
+	if n := Plan(cfg(), []Session{s}, []Task{own}, seen, t0, always); len(n) != 0 {
+		t.Fatalf("the session's own action nudged it: %+v", n)
+	}
+	// A message arrives afterwards and revives it.
+	own.At, own.InboundAt = t0.Add(time.Minute), t0.Add(time.Minute)
+	n := Plan(cfg(), []Session{s}, []Task{own}, seen, t0.Add(time.Hour), always)
+	if len(n) != 1 {
+		t.Fatalf("an inbound message on an own task did not nudge: %+v", n)
+	}
+	seen.Apply(n[0].Settle)
+	if n := Plan(cfg(), []Session{s}, []Task{own}, seen, t0.Add(2*time.Hour), always); len(n) != 0 {
+		t.Errorf("the same message nudged twice: %+v", n)
+	}
+	// A message it had already seen, then its own action later: silent.
+	own.At = t0.Add(3 * time.Hour)
+	if n := Plan(cfg(), []Session{s}, []Task{own}, seen, t0.Add(4*time.Hour), always); len(n) != 0 {
+		t.Errorf("an old message re-nudged after the session's own action: %+v", n)
+	}
+	// The same holds for the task the session is lit on.
+	lit := Task{ID: 5, Slug: "collaboratory", Session: "collab", At: t0.Add(-time.Hour)}
+	seen = primed(lit)
+	lit.At, lit.InboundAt = t0.Add(time.Minute), t0.Add(time.Minute)
+	if n := Plan(cfg(), []Session{sess("collab", "busy", 0)}, []Task{lit}, seen, t0.Add(time.Hour), always); len(n) != 1 {
+		t.Errorf("an inbound message on the lit task did not nudge: %+v", n)
+	}
 }

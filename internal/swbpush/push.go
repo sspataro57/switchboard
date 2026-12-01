@@ -132,6 +132,13 @@ type Task struct {
 	// emails "no console" (swb 767: #764, keto-track's own task, mailed). It
 	// still nudges the console that watches its project.
 	ByConsole bool
+	// InboundAt is the newest instant an inbound message (an email, a Jira or
+	// Slack comment) moved the task: activity_at or surfaced_at when a message
+	// set it, else zero. A session's own task is silent on everything it did
+	// itself, but a message that arrived after the session last saw the task is
+	// news to it too (swb 5317: Walter's reply revived #4689, which the
+	// hda-plan console had closed, and the console was never told).
+	InboundAt time.Time
 }
 
 // Seen is the watcher's memory, per (window, project): the At it last settled
@@ -237,7 +244,7 @@ func (seen Seen) Apply(s Seen) {
 // Plan decides this pass's nudges and updates seen for everything that needs
 // no nudge: a queue seen for the first time (only what arrives after counts),
 // the session's own tasks (lit by it, or in Own: so releasing one later is not
-// news), and tasks that
+// news; an inbound message on one since it was last seen still is), and tasks that
 // left play (pruned). What a nudge would settle is returned in Nudge.Settle;
 // the caller applies it only after the nudge was submitted, so a missed chance
 // is retried next pass.
@@ -285,7 +292,8 @@ func Plan(cfg Config, sessions []Session, tasks []Task, seen Seen, now time.Time
 				live[t.ID] = true
 				prev, known := seen[key][t.ID]
 				switch {
-				case t.Session == s.LiveWindow || s.Own[t.ID]:
+				case (t.Session == s.LiveWindow || s.Own[t.ID]) && !(known && t.InboundAt.After(prev)):
+					// its own work, unless a message came in since it last saw it
 					seen[key][t.ID] = t.At
 				case first && !awaitingMail(seen, t):
 					seen[key][t.ID] = t.At
